@@ -150,7 +150,7 @@ function StatusCard({ settings, status, onStatus, update }: Omit<Props, "view" |
           {status?.obsRunning && (
             <Switch
               small
-              title={t("status.replayToggleTitle")}
+              aria-label={t("status.replayToggleTitle")}
               checked={pending.replay ?? status.replayEnabled}
               disabled={pending.replay !== undefined}
               onChange={(e) => {
@@ -200,7 +200,6 @@ function StatusCard({ settings, status, onStatus, update }: Omit<Props, "view" |
           accent
           className="disabled:cursor-default"
           disabled={!installable}
-          title={update.version ? t("update.pillTitle", { version: update.version }) : ""}
           onClick={installUpdate}
         >
           <DownloadIcon />

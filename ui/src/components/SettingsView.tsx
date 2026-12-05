@@ -469,7 +469,7 @@ export function SettingsView({ settings, onSaved, onStatus, update }: Props) {
             </Button>
           </Row>
           <Row label="GitHub" hints={["catninth/clipcat"]}>
-            <Button aria-label={t("settings.info.repository")} title={t("settings.info.repository")} onClick={() => invoke("open_project_link", { target: "repository" }).catch((e) => setMessage({ text: String(e), tone: "error" }))}>
+            <Button aria-label={t("settings.info.repository")} onClick={() => invoke("open_project_link", { target: "repository" }).catch((e) => setMessage({ text: String(e), tone: "error" }))}>
               <GithubIcon className="size-5" aria-hidden="true" />
             </Button>
           </Row>

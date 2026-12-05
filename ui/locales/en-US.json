@@ -221,7 +221,6 @@
     "tray.settings": "Settings",
     "tray.quit": "Exit",
     "update.pill": "Update: v{version}",
-    "update.pillTitle": "Download and install ClipCat v{version} (restarts ClipCat)",
     "update.downloading": "Downloading…",
     "update.downloadingProgress": "Downloading… {progress}%",
     "update.installing": "Installing…",

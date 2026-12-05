@@ -102,9 +102,9 @@ interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"
   small?: boolean;
 }
 
-export function Switch({ small, title, ...props }: SwitchProps) {
+export function Switch({ small, ...props }: SwitchProps) {
   return (
-    <label className={cx("relative flex-none", small ? "h-[22px] w-9" : "h-[26px] w-11")} title={title}>
+    <label className={cx("relative flex-none", small ? "h-[22px] w-9" : "h-[26px] w-11")}>
       <input type="checkbox" className="peer absolute size-0 opacity-0" {...props} />
       <span
         className={cx(

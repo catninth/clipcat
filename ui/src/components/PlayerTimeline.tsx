@@ -139,7 +139,6 @@ export function PlayerTimeline({ src, duration, time, buffered = 0, range, onSee
             className={`timeline-marker timeline-marker-${handle}`} style={{ left: percent(seconds) }}
             aria-label={label} aria-valuenow={seconds} aria-valuetext={playerTime(seconds, true)}
             aria-valuemin={limit(0, handle)} aria-valuemax={limit(length, handle)}
-            title={`${label} · ${playerTime(seconds, true)}`}
             onPointerDown={e => begin(e, handle)} onKeyDown={e => keyDown(e, handle, seconds)}>
             <span aria-hidden="true">{handle === "start" ? "A" : "B"}</span>
           </button>

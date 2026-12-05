@@ -40,7 +40,7 @@ function clip(n: number, game = "Game"): Clip {
   };
 }
 const button = (text: string) => screen.getByRole("button", { name: text });
-const shown = () => screen.getAllByTitle(/\.mp4$/).map(tile => tile.title);
+const shown = () => screen.getAllByLabelText(/\.mp4$/).map(tile => tile.getAttribute("aria-label"));
 beforeEach(() => {
   i18n.lang = "en-US"; i18n.messages = en;
   vi.mocked(invoke).mockImplementation(async command => (command === "list_clips" ? library : null) as never);
@@ -50,12 +50,12 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 it("allows opening the 501st clip without rendering all tiles at once (audit 16)", async () => {
   library = Array.from({ length: 501 }, (_, n) => clip(n));
   render(<App />);
-  await screen.findByTitle("clip-0.mp4");
-  expect(screen.queryByTitle("clip-500.mp4")).toBeNull();
+  await screen.findByLabelText("clip-0.mp4");
+  expect(screen.queryByLabelText("clip-500.mp4")).toBeNull();
   for (let page = 1; page < 9; page++) fireEvent.click(button(en["gallery.next"]));
-  fireEvent.click(screen.getByTitle("clip-500.mp4"));
+  fireEvent.click(screen.getByLabelText("clip-500.mp4"));
   expect(screen.getByRole("dialog").textContent).toContain("clip-500.mp4");
-  expect(screen.queryByTitle("clip-0.mp4")).toBeNull();
+  expect(screen.queryByLabelText("clip-0.mp4")).toBeNull();
 });
 
 it("sorts both directions for filename, creation time, size and length, keeping unreadable lengths last", async () => {
@@ -68,7 +68,7 @@ it("sorts both directions for filename, creation time, size and length, keeping 
     queueMicrotask(() => this.dispatchEvent(new Event("error")));
   });
   render(<App />);
-  await screen.findByTitle("clip-1.mp4");
+  await screen.findByLabelText("clip-1.mp4");
   const ascending = ["clip-1.mp4", "clip-2.mp4", "clip-10.mp4"];
   const descending = [...ascending].reverse();
   expect(shown()).toEqual(ascending);
@@ -92,27 +92,27 @@ it("reads lengths beyond the current page and steps across pages in the filtered
   library = [...Array.from({ length: 61 }, (_, n) => clip(n)), clip(80, "Other")];
   vi.mocked(cachedDuration).mockImplementation(async key => 100 - Number(key.match(/clip-(\d+)/)![1]));
   render(<App />);
-  await screen.findByTitle("clip-0.mp4");
+  await screen.findByLabelText("clip-0.mp4");
   fireEvent.click(button("Game"));
   fireEvent.click(screen.getByText(en["gallery.sortDuration"]));
   await waitFor(() => expect(shown()[0]).toBe("clip-60.mp4"));
   expect(cachedDuration).toHaveBeenCalledTimes(61);
-  fireEvent.click(screen.getByTitle("clip-1.mp4"));
+  fireEvent.click(screen.getByLabelText("clip-1.mp4"));
   fireEvent.click(button("Next clip"));
   expect(screen.getByRole("dialog").textContent).toContain("clip-0.mp4");
   expect(screen.queryByRole("button", { name: "Next clip" })).toBeNull();
   expect(shown()).toEqual(["clip-0.mp4"]);
   fireEvent.click(button("Previous clip"));
   fireEvent.click(button("Close"));
-  expect(screen.getByTitle("clip-1.mp4")).toBeTruthy();
+  expect(screen.getByLabelText("clip-1.mp4")).toBeTruthy();
 });
 
 it("keeps the playback session and updates neighbors when a rename moves the clip in filename order", async () => {
   library = [clip(1), clip(2)];
   render(<App />);
-  await screen.findByTitle("clip-1.mp4");
+  await screen.findByLabelText("clip-1.mp4");
   fireEvent.click(screen.getByText(en["gallery.sortName"]));
-  fireEvent.click(screen.getByTitle("clip-1.mp4"));
+  fireEvent.click(screen.getByLabelText("clip-1.mp4"));
   const player = within(screen.getByRole("dialog"));
   expect(player.queryByRole("button", { name: "Previous clip" })).toBeNull();
   fireEvent.click(button("Rename"));

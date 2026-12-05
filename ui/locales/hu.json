@@ -221,7 +221,6 @@
     "tray.settings": "Beállítások",
     "tray.quit": "Kilépés",
     "update.pill": "Frissítés: v{version}",
-    "update.pillTitle": "A ClipCat v{version} letöltése és telepítése (a ClipCat újraindul)",
     "update.downloading": "Letöltés…",
     "update.downloadingProgress": "Letöltés… {progress}%",
     "update.installing": "Telepítés…",

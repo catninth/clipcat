@@ -67,7 +67,7 @@ export function Player({ playbackKey, clip, ...actions }: Props) {
     <p role={currentNotice && notice.error ? "alert" : "status"} className={notice.error ? "text-danger-soft" : undefined}>
       {currentNotice ? notice.text : `${notice.sourceName} · ${notice.text}`}
     </p>
-    <button type="button" aria-label={t("player.dismissStatus")} title={t("player.dismissStatus")}
+    <button type="button" aria-label={t("player.dismissStatus")}
       onClick={() => setNotice(null)}>×</button>
   </div>;
   return (<>
@@ -284,7 +284,7 @@ function PlayingClip({ clip, open, onClose, onDelete, onRenamed, onExported, onP
           </form>
         ) : (
           <div className="min-w-28 flex-1">
-            <div className="truncate text-[15px] font-semibold tracking-[-.01em]" title={clip.name}>{clip.name}</div>
+            <div className="truncate text-[15px] font-semibold tracking-[-.01em]">{clip.name}</div>
             <div className="text-[12.5px] text-muted tabular">{gameOf(clip)} · {formatDate(clip.created)} · {formatSize(clip.size)}</div>
           </div>
         )}

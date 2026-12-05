@@ -142,7 +142,7 @@ const Tile = memo(function Tile({ tileKey: key, clip, previewing, onHover, onOpe
     <div
       ref={ref}
       tabIndex={0}
-      title={clip.name}
+      aria-label={clip.name}
       className="group cursor-pointer rounded-xl outline-none focus-visible:outline-none"
       onMouseEnter={() => onHover(key)}
       onMouseLeave={() => onHover(null)}

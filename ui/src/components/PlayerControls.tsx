@@ -35,12 +35,12 @@ const icons = {
   cut: <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.3 7.8 12 11.5m-12-3.1L20.3 4.7" /></>,
 };
 
-function Control({ icon, label, title = label, pressed, disabled, onClick, children, primary, button }: {
-  icon: keyof typeof icons; label: string; title?: string; pressed?: boolean; disabled?: boolean;
+function Control({ icon, label, pressed, disabled, onClick, children, primary, button }: {
+  icon: keyof typeof icons; label: string; pressed?: boolean; disabled?: boolean;
   onClick: () => void; children?: ReactNode; primary?: boolean; button?: RefObject<HTMLButtonElement | null>;
 }) {
   return <button ref={button} type="button" className={primary ? "media-key media-primary" : "media-key"}
-    aria-label={label} title={title} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icons[icon]}</svg>
     {children}
@@ -52,7 +52,7 @@ function ClipArrow({ previous = false, disabled, onClick }: {
 }) {
   const label = t(previous ? "player.previous" : "player.next");
   return <button type="button" className={`clip-arrow ${previous ? "left-3" : "right-3"}`}
-    aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    aria-label={label} disabled={disabled} onClick={onClick}>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
       strokeLinecap="round" strokeLinejoin="round">
       <path d={previous ? "m14.5 5-7 7 7 7" : "m9.5 5 7 7-7 7"} />
@@ -256,7 +256,7 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
   const soundOff = muted || volume === 0;
   return <>
     <div className="media-picture">
-      <video ref={video} playsInline title={t(playing ? "player.pause" : "player.play")}
+      <video ref={video} playsInline
         onClick={togglePlay}
         onLoadedMetadata={event => syncTime(event.currentTarget)}
         onDurationChange={event => syncTime(event.currentTarget)}
@@ -282,23 +282,22 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
         }} />
       <div className="media-controls">
         <div className="media-group media-transport">
-          <Control icon="back" label={t("player.backFive")} title={`${t("player.backFive")} (←)`} disabled={!ready}
+          <Control icon="back" label={t("player.backFive")} disabled={!ready}
             onClick={() => seek((video.current?.currentTime ?? time) - 5)} />
           <Control icon={playing ? "pause" : "play"} primary
             label={t(playing ? "player.pause" : "player.play")} disabled={!src} onClick={togglePlay} />
-          <Control icon="forward" label={t("player.forwardFive")} title={`${t("player.forwardFive")} (→)`} disabled={!ready}
+          <Control icon="forward" label={t("player.forwardFive")} disabled={!ready}
             onClick={() => seek((video.current?.currentTime ?? time) + 5)} />
         </div>
         <span className="media-time tabular">{playerTime(time)} <span>/ {playerTime(duration)}</span></span>
         <div className="media-group media-sound">
-          <Control icon={soundOff ? "mute" : "volume"} label={soundOff ? t("player.unmute") : t("player.mute")}
-            title={`${soundOff ? t("player.unmute") : t("player.mute")} (M)`} disabled={!src} onClick={toggleMute} />
+          <Control icon={soundOff ? "mute" : "volume"} label={soundOff ? t("player.unmute") : t("player.mute")} disabled={!src} onClick={toggleMute} />
           <input type="range" className="media-range" min={0} max={100} step={1} aria-label={t("player.volume")}
             value={soundOff ? 0 : Math.round(volume * 100)} aria-valuetext={`${soundOff ? 0 : Math.round(volume * 100)}%`}
             disabled={!src} onChange={e => changeVolume(e.currentTarget.valueAsNumber / 100)} />
         </div>
         <div className="media-group media-speed">
-          <button type="button" className="media-rate tabular" aria-label={t("player.resetSpeed")} title={t("player.resetSpeed")}
+          <button type="button" className="media-rate tabular" aria-label={t("player.resetSpeed")}
             disabled={!src} onClick={() => changeSpeed(1)}>{Number(speed.toFixed(1))}×</button>
           <input type="range" className="media-range" min={0.1} max={5} step={0.1} value={speed}
             aria-label={t("player.speed")} aria-valuetext={`${speed}×`} disabled={!src}
@@ -310,17 +309,16 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
               if (range) closeTrim();
               else { video.current?.pause(); setRange({ start: 0, end: duration }); }
             }}>{t("player.trim")}</Control>
-          <Control icon={fullscreen ? "exitFullscreen" : "fullscreen"} label={fullscreen ? t("player.exitFullscreen") : t("player.fullscreen")}
-            title={`${fullscreen ? t("player.exitFullscreen") : t("player.fullscreen")} (F)`} onClick={onFullscreen} />
+          <Control icon={fullscreen ? "exitFullscreen" : "fullscreen"} label={fullscreen ? t("player.exitFullscreen") : t("player.fullscreen")} onClick={onFullscreen} />
         </div>
       </div>
       {range && <section className="media-trim" aria-label={t("player.trim")}>
         <div className="media-trim-row">
-          <button type="button" className="media-marker" aria-label={t("player.trimSetStart")} title={t("player.trimSetStart")}
+          <button type="button" className="media-marker" aria-label={t("player.trimSetStart")}
             disabled={exporting || time >= range.end} onClick={() => changeRange(Math.min(video.current?.currentTime ?? time, range.end - 0.001), range.end)}>
             <b>A</b><span className="tabular">{playerTime(range.start, true)}</span>
           </button>
-          <button type="button" className="media-marker" aria-label={t("player.trimSetEnd")} title={t("player.trimSetEnd")}
+          <button type="button" className="media-marker" aria-label={t("player.trimSetEnd")}
             disabled={exporting || time <= range.start} onClick={() => changeRange(range.start, Math.max(video.current?.currentTime ?? time, range.start + 0.001))}>
             <b>B</b><span className="tabular">{playerTime(range.end, true)}</span>
           </button>

@@ -201,7 +201,7 @@ export function Select({ value, onValueChange, options, className, disabled, onK
           else show();
         }}
       >
-        <span className="select-value" title={selected?.label}>{selected?.label ?? String(value)}</span>
+        <span className="select-value">{selected?.label ?? String(value)}</span>
         <svg className="select-chevron" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4 6 4 4 4-4" />
         </svg>
