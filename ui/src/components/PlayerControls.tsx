@@ -13,6 +13,7 @@ interface Props {
   open: boolean;
   fullscreen: boolean;
   busy: boolean;
+  failed: boolean;
   exporting: boolean;
   editing: boolean;
   onFullscreen: () => void;
@@ -72,12 +73,15 @@ function savedVolume(): { volume: number; muted: boolean } {
   return { volume: 1, muted: false };
 }
 
-export function PlayerControls({ video, dialog, src, open, fullscreen, busy, editing, exporting,
+export function PlayerControls({ video, dialog, src, open, fullscreen, busy, failed, editing, exporting,
   onFullscreen, onExport, onError, onPrevious, onNext }: Props) {
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Long clips can take a while before the first frame; show progress until the player can play.
+  const [waiting, setWaiting] = useState(true);
+  const loading = open && !failed && (!src || waiting);
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(() => savedVolume().volume);
   const [muted, setMuted] = useState(() => savedVolume().muted);
@@ -275,13 +279,16 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
 
   const soundOff = muted || volume === 0;
   return <>
-    <div className="media-picture">
+    <div className="media-picture" aria-busy={loading}>
       <video ref={video} playsInline
         onClick={togglePlay}
         onLoadedMetadata={event => syncTime(event.currentTarget)}
         onDurationChange={event => syncTime(event.currentTarget)}
         onTimeUpdate={event => syncTime(event.currentTarget)} onProgress={event => syncTime(event.currentTarget)}
         onSeeked={event => syncTime(event.currentTarget)}
+        onLoadStart={event => setWaiting(event.currentTarget.hasAttribute("src"))}
+        onWaiting={() => setWaiting(true)}
+        onCanPlay={() => setWaiting(false)} onPlaying={() => setWaiting(false)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onRateChange={event => setSpeed(event.currentTarget.playbackRate)}
@@ -291,7 +298,14 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
           setMuted(muted);
           try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume, muted })); } catch { /* not persisted */ }
         }}
-        onError={event => { if (event.currentTarget.hasAttribute("src")) onError(t("player.playbackError")); }} />
+        onError={event => {
+          setWaiting(false);
+          if (event.currentTarget.hasAttribute("src")) onError(t("player.playbackError"));
+        }} />
+      {loading && <div className="media-loading">
+        <span className="media-spinner" aria-hidden="true" />
+        <span>{t("player.loading")}</span>
+      </div>}
       {onPrevious && <ClipArrow previous disabled={busy} onClick={onPrevious} />}
       {onNext && <ClipArrow disabled={busy} onClick={onNext} />}
     </div>

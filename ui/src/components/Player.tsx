@@ -259,7 +259,7 @@ function PlayingClip({ clip, open, onClose, onDelete, onRenamed, onExported, onP
       )}
     >
       <PlayerControls video={video} dialog={dialog} open={open} src={src} fullscreen={fullscreen}
-        busy={busy} exporting={exporting} editing={editing} onError={setError}
+        busy={busy} failed={!src && !!error} exporting={exporting} editing={editing} onError={setError}
         onExport={exportRange} onFullscreen={toggleFullscreen} onPrevious={onPrevious} onNext={onNext} />
       <div className="player-files flex flex-wrap items-center gap-2">
         {draft !== null ? (

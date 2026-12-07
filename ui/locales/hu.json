@@ -46,6 +46,7 @@
     "player.deleteConfirm": "Biztosan törlöd?",
     "player.close": "Bezárás",
     "player.play": "Lejátszás",
+    "player.loading": "Klip betöltése…",
     "player.pause": "Szünet",
     "player.backFive": "Vissza 5 másodperccel",
     "player.forwardFive": "Előre 5 másodperccel",

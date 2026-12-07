@@ -30,6 +30,37 @@
   object-fit: contain;
 }
 
+.media-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: rgb(255 255 255 / .75);
+  font-size: 13px;
+  pointer-events: none;
+  /* Skip the indicator entirely for clips that load quickly. */
+  animation: media-loading-in 200ms ease 250ms both;
+}
+
+.media-spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / .2);
+  border-top-color: var(--color-accent);
+  animation: media-spin 800ms linear infinite;
+}
+
+@keyframes media-loading-in { from { opacity: 0; } }
+@keyframes media-spin { to { rotate: 360deg; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .media-spinner { animation-duration: 2400ms; }
+}
+
 .clip-arrow {
   position: absolute;
   top: 50%;

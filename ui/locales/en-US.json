@@ -46,6 +46,7 @@
     "player.deleteConfirm": "Delete this clip?",
     "player.close": "Close",
     "player.play": "Play",
+    "player.loading": "Loading clip…",
     "player.pause": "Pause",
     "player.backFive": "Back 5 seconds",
     "player.forwardFive": "Forward 5 seconds",
