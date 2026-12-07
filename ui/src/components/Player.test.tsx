@@ -375,6 +375,18 @@ it("applies speed endpoints, resets to normal speed, and restores volume after m
   expect(video.volume).toBe(0.45);
 });
 
+it("remembers the volume for the next clip", async () => {
+  localStorage.clear();
+  const video = await renderReady();
+  fireEvent.change(screen.getByRole("slider", { name: en["player.volume"] }), { target: { value: "30" } });
+  fireEvent.volumeChange(video);
+  cleanup();
+  const next = await renderReady();
+  expect(next.volume).toBe(0.3);
+  expect(screen.getByRole("slider", { name: en["player.volume"] })).toHaveProperty("value", "30");
+  localStorage.clear();
+});
+
 it("jumps five seconds and clamps to both clip bounds", async () => {
   const video = await renderReady();
   Object.defineProperty(video, "duration", { configurable: true, value: 8 });

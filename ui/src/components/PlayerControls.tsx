@@ -60,6 +60,18 @@ function ClipArrow({ previous = false, disabled, onClick }: {
   </button>;
 }
 
+const VOLUME_KEY = "clipcat.playerVolume";
+
+function savedVolume(): { volume: number; muted: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VOLUME_KEY) ?? "null");
+    if (typeof saved?.volume === "number" && saved.volume >= 0 && saved.volume <= 1) {
+      return { volume: saved.volume, muted: saved.muted === true };
+    }
+  } catch { /* storage unavailable or corrupt: use defaults */ }
+  return { volume: 1, muted: false };
+}
+
 export function PlayerControls({ video, dialog, src, open, fullscreen, busy, editing, exporting,
   onFullscreen, onExport, onError, onPrevious, onNext }: Props) {
   const [duration, setDuration] = useState(0);
@@ -67,13 +79,13 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
   const [buffered, setBuffered] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(() => savedVolume().volume);
+  const [muted, setMuted] = useState(() => savedVolume().muted);
   const [range, setRange] = useState<{ start: number; end: number }>();
   const [loopRange, setLoopRange] = useState(false);
   const [trash, setTrash] = useState(false);
   const resumeAfterScrub = useRef(false);
-  const lastAudibleVolume = useRef(1);
+  const lastAudibleVolume = useRef(volume > 0 ? volume : 1);
   const trimButton = useRef<HTMLButtonElement>(null);
   const restoreTrimFocus = useRef(false);
   const ready = !!src && duration > 0;
@@ -147,6 +159,14 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
       setMuted(player.muted);
     }
   }
+
+  // Each clip mounts a fresh video element, so apply the remembered volume to it.
+  useLayoutEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    player.volume = volume;
+    player.muted = muted;
+  }, [video]);
 
   function changeSpeed(value: number) {
     const player = video.current;
@@ -265,7 +285,12 @@ export function PlayerControls({ video, dialog, src, open, fullscreen, busy, edi
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onRateChange={event => setSpeed(event.currentTarget.playbackRate)}
-        onVolumeChange={event => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
+        onVolumeChange={event => {
+          const { volume, muted } = event.currentTarget;
+          setVolume(volume);
+          setMuted(muted);
+          try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume, muted })); } catch { /* not persisted */ }
+        }}
         onError={event => { if (event.currentTarget.hasAttribute("src")) onError(t("player.playbackError")); }} />
       {onPrevious && <ClipArrow previous disabled={busy} onClick={onPrevious} />}
       {onNext && <ClipArrow disabled={busy} onClick={onNext} />}
