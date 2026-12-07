@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.11.3 – 2026-12-07
+
+- Remember the player volume and mute state when switching clips and after restarting ClipCat.
+- Remove the native hover tooltips that appeared over buttons and controls.
+
 ## 0.11.2 – 2026-11-20
 
 - Use one button to play or pause a clip. Pause keeps the current position instead of returning to the beginning.
