@@ -3,10 +3,13 @@ use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{atomic::{AtomicU64, Ordering}, Mutex},
 };
 use tauri::http::{Request, Response};
 const CHUNK: u64 = 1024 * 1024;
+// Fragmented MP4 (OBS) has no duration in its header, so the webview hops from fragment to
+// fragment reading each small moof. Answer such jumps briefly instead of with a full chunk.
+const JUMP_CHUNK: u64 = 64 * 1024;
 const PLAYBACK_PREFIX: &str = "playback:";
 
 // The webview requests many independent byte ranges. Keep one open handle for the player's
@@ -15,6 +18,8 @@ struct PlayingFile {
     file: Mutex<File>,
     opened_link: Option<PathBuf>,
     link_handle: Option<File>,
+    /// Where the previous response ended: a request starting here continues playback.
+    next_offset: AtomicU64,
 }
 impl tauri::Resource for PlayingFile {}
 
@@ -28,7 +33,7 @@ impl Playback {
         let link_handle = opened_link.as_deref().map(open_link).transpose().map_err(|e| e.to_string())?;
         // Rust's Windows File::open shares READ | WRITE | DELETE (the latter allows renaming).
         let file = File::open(entry.target).map_err(|e| e.to_string())?;
-        let id = self.0.lock().unwrap().add(PlayingFile { file: Mutex::new(file), opened_link, link_handle });
+        let id = self.0.lock().unwrap().add(PlayingFile { file: Mutex::new(file), opened_link, link_handle, next_offset: AtomicU64::new(0) });
         Ok(format!("{PLAYBACK_PREFIX}{id}"))
     }
 
@@ -178,7 +183,7 @@ fn scoped_handle_path(root: &Path, file: &File) -> Result<PathBuf, String> {
     Ok(root.join(relative))
 }
 
-fn range(value: &str, length: u64) -> Option<(u64, u64)> {
+fn range(value: &str, length: u64, chunk: impl FnOnce(u64) -> u64) -> Option<(u64, u64)> {
     let (start, end) = value.strip_prefix("bytes=")?.split_once('-')?;
     if length == 0 || end.contains(',') {
         return None;
@@ -203,7 +208,7 @@ fn range(value: &str, length: u64) -> Option<(u64, u64)> {
     if start >= length || end < start {
         return None;
     }
-    Some((start, end.min(start.saturating_add(CHUNK - 1))))
+    Some((start, end.min(start.saturating_add(chunk(start) - 1))))
 }
 
 fn error(status: u16) -> Response<Vec<u8>> {
@@ -220,16 +225,16 @@ pub fn response(playback: &Playback, root: &Path, request: Request<Vec<u8>>, all
         let Ok(playing) = playback.file(&path) else { return error(404) };
         let mut file = playing.file.lock().unwrap();
         let Ok(path) = scoped_handle_path(root, &file) else { return error(403) };
-        return file_response(&path, &mut file, &request);
+        return file_response(&path, &mut file, &request, Some(&playing.next_offset));
     }
     let Ok(path) = crate::clips::checked_path(root, Path::new(path.as_ref())) else {
         return error(403);
     };
     let Ok(mut file) = File::open(&path) else { return error(404) };
-    file_response(&path, &mut file, &request)
+    file_response(&path, &mut file, &request, None)
 }
 
-fn file_response(path: &Path, file: &mut File, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+fn file_response(path: &Path, file: &mut File, request: &Request<Vec<u8>>, next_offset: Option<&AtomicU64>) -> Response<Vec<u8>> {
     let Ok(meta) = file.metadata() else { return error(500) };
     let length = meta.len();
     let mime = match path
@@ -254,7 +259,10 @@ fn file_response(path: &Path, file: &mut File, request: &Request<Vec<u8>>) -> Re
         return builder.header("Content-Length", length).body(Vec::new()).unwrap();
     }
     let bounds = match request.headers().get("Range") {
-        Some(header) => header.to_str().ok().and_then(|value| range(value, length)),
+        Some(header) => header.to_str().ok().and_then(|value| range(value, length, |start| match next_offset {
+            Some(next) if start != next.load(Ordering::Relaxed) => JUMP_CHUNK,
+            _ => CHUNK,
+        })),
         None if length <= CHUNK => Some((0, length.saturating_sub(1))),
         // Browsers request videos in ranges. Never allocate a multi-GB clip for a plain GET.
         None => None,
@@ -274,6 +282,9 @@ fn file_response(path: &Path, file: &mut File, request: &Request<Vec<u8>>) -> Re
     if file.seek(SeekFrom::Start(start)).is_err() || file.take(count).read_to_end(&mut body).is_err() {
         return error(500);
     }
+    if let Some(next) = next_offset {
+        next.store(start + body.len() as u64, Ordering::Relaxed);
+    }
     builder.header("Content-Length", body.len()).body(body).unwrap()
 }
 
@@ -282,12 +293,31 @@ mod tests {
     use super::*;
     #[test]
     fn ranges_are_bounded_and_invalid_ranges_rejected() {
-        assert_eq!(range("bytes=0-", 10 * CHUNK), Some((0, CHUNK - 1)));
-        assert_eq!(range("bytes=-20", 100), Some((80, 99)));
+        assert_eq!(range("bytes=0-", 10 * CHUNK, |_| CHUNK), Some((0, CHUNK - 1)));
+        assert_eq!(range("bytes=-20", 100, |_| CHUNK), Some((80, 99)));
         for value in ["bytes=100-", "bytes=9-1", "bytes=-0", "bytes=1-2,3-4", "garbage"] {
-            assert!(range(value, 100).is_none());
+            assert!(range(value, 100, |_| CHUNK).is_none());
         }
     }
+    #[test]
+    fn jumps_get_short_answers_while_continued_playback_gets_full_chunks() {
+        let root = tempfile::tempdir().unwrap();
+        let clip = root.path().join("clip.mp4");
+        std::fs::write(&clip, vec![0u8; (3 * CHUNK) as usize]).unwrap();
+        let playback = Playback::default();
+        let token = playback.start(root.path(), &clip).unwrap();
+        let get = |range: String| {
+            let request = Request::builder().uri(format!("clipcat://localhost/{token}"))
+                .header("Range", range).body(Vec::new()).unwrap();
+            response(&playback, root.path(), request, true).body().len() as u64
+        };
+        assert_eq!(get("bytes=0-".into()), CHUNK);
+        assert_eq!(get(format!("bytes={CHUNK}-")), CHUNK);
+        assert_eq!(get("bytes=100-".into()), JUMP_CHUNK);
+        assert_eq!(get(format!("bytes={}-", 100 + JUMP_CHUNK)), CHUNK);
+        assert_eq!(get("bytes=5-9".into()), 5);
+    }
+
     #[test]
     fn switching_root_revokes_old_video_and_toast_has_no_access() {
         let old = tempfile::tempdir().unwrap();
