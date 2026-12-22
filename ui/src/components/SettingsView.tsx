@@ -168,6 +168,11 @@ export function SettingsView({ settings, onSaved, onStatus, update }: Props) {
     if (dir) set(field, dir);
   };
 
+  const addGalleryDir = async () => {
+    const dir = await invoke<string | null>("pick_folder");
+    if (dir) setDraft((d) => ({ ...d!, galleryDirs: [...new Set([...d!.galleryDirs, dir])] }));
+  };
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (isCapturing() || saving || !draft || !valid) return;
@@ -378,6 +383,20 @@ export function SettingsView({ settings, onSaved, onStatus, update }: Props) {
                 ]} />
             </Row>
           )}
+        </Card>
+
+        <Card title={t("gallery.title")}>
+          <Row label={t("settings.galleryDirs.label")} hints={[t("settings.galleryDirs.hint")]}>
+            <Button onClick={addGalleryDir}>{t("settings.galleryDirs.add")}</Button>
+          </Row>
+          {draft.galleryDirs.map((dir) => (
+            <Row key={dir} label={<span className="break-all select-text">{dir}</span>}>
+              <Button aria-label={`${t("settings.galleryDirs.remove")}: ${dir}`}
+                onClick={() => set("galleryDirs", draft.galleryDirs.filter((other) => other !== dir))}>
+                {t("settings.galleryDirs.remove")}
+              </Button>
+            </Row>
+          ))}
         </Card>
 
         <Card title={t("settings.afkTimeout.title")}>

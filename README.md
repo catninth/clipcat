@@ -122,6 +122,8 @@ not a claim of feature parity with those products.
 The default is a **ClipCat** folder inside your system Videos folder. Change it with
 **Settings → Save folder**. Clips are grouped by application and remain until you move
 or delete them; ClipCat does not automatically delete completed clips to reclaim space.
+If you move clips to another drive, add that folder under **Settings → Gallery** to keep
+them in the gallery. It lists videos in the folder and its direct subfolders.
 There is no ClipCat account or built-in upload service. A cloud-synchronized save
 folder can still upload files through other software. See [Privacy](PRIVACY.md).
 

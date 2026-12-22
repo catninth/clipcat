@@ -9,6 +9,7 @@ export const convertFileSrc = (path: string) => fileSrc(path, "clipcat");
 export interface Settings {
   language: "hu" | "en-US";
   outputDir: string;
+  galleryDirs: string[];
   bufferSeconds: number;
   bufferStorage: "memory" | "disk";
   bufferDir: string;

@@ -16,7 +16,7 @@ function chooseOption(combobox: HTMLElement, name: string | RegExp) {
 }
 
 export const settings = {
-  language: "hu", outputDir: "C:/Clips", bufferDir: "C:/Buffer", bufferSeconds: 150,
+  language: "hu", outputDir: "C:/Clips", galleryDirs: [] as string[], bufferDir: "C:/Buffer", bufferSeconds: 150,
   bufferStorage: "memory", resolution: "1920x1080", fps: 60, bitrateMbps: 5, codec: "h264",
   captureMode: "monitor", monitorId: "", captureDesktop: true, micMode: "off", micDevice: "default", micVolume: 100, micPttVk: 192, micPttLabel: "ö",
   hotkeySave: "Alt+F10", hotkeyRecord: "Alt+F9", hotkeyReplay: "", hotkeyOpenFolder: "Alt+F11", hotkeyGallery: "Alt+KeyZ",
@@ -167,6 +167,22 @@ function mockCaptureSettings(initial: Settings, listMonitors: () => Promise<Moni
   });
   return () => saved;
 }
+
+it("adds picked gallery folders once and removes them without touching the save folder", async () => {
+  const initial: Settings = { ...settings, language: "en-US", galleryDirs: ["D:/Old clips"] };
+  mockCaptureSettings(initial);
+  const respond = vi.mocked(invoke).getMockImplementation()!;
+  const picks = ["E:/Moved", "E:/Moved", null];
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === "pick_folder" ? picks.shift() as never : respond(command, args));
+  const onSaved = vi.fn();
+  render(<SettingsView settings={initial} onSaved={onSaved} onStatus={vi.fn()} update={null} />);
+  const add = await screen.findByRole("button", { name: en["settings.galleryDirs.add"] });
+  while (picks.length) await act(async () => { fireEvent.click(add); });
+  expect(screen.getAllByText("E:/Moved")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: `${en["settings.galleryDirs.remove"]}: D:/Old clips` }));
+  fireEvent.click(screen.getByRole("button", { name: en["settings.save"] }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ galleryDirs: ["E:/Moved"], outputDir: "C:/Clips" })));
+});
 
 it.each([
   { language: "hu" as const, messages: hu, clearKey: "Backspace" },

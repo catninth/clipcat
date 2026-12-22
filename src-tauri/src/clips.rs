@@ -1,5 +1,6 @@
 use crate::i18n::t;
 use std::{
+    collections::HashSet,
     fs::Metadata,
     io,
     path::{Path, PathBuf},
@@ -36,6 +37,12 @@ pub fn is_video(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| ["mp4", "mkv", "mov"].iter().any(|v| e.eq_ignore_ascii_case(v)))
+}
+
+/// The gallery folder a listed clip belongs to. This only selects the folder;
+/// `checked_path` still resolves links and verifies that the clip is inside it.
+pub fn root_of(roots: &[PathBuf], path: &Path) -> Result<PathBuf, String> {
+    roots.iter().find(|root| path.starts_with(root)).cloned().ok_or_else(|| t("error.clipOutsideOutput"))
 }
 
 pub fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
@@ -113,7 +120,11 @@ pub fn rename(root: &Path, path: &Path, stem: &str, recording: Option<&Path>) ->
     Ok(Clip::from_metadata(&root.join(&entry.relative).with_file_name(name), &game, &meta))
 }
 
-fn collect(root: &Path, dir: &Path, game: &str, out: &mut Vec<Clip>) {
+fn collect(root: &Path, dir: &Path, game: &str, seen: &mut HashSet<PathBuf>, out: &mut Vec<Clip>) {
+    // Gallery folders can overlap: read every directory once, so no clip is listed twice.
+    if !dir.canonicalize().is_ok_and(|dir| seen.insert(dir)) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -125,13 +136,16 @@ fn collect(root: &Path, dir: &Path, game: &str, out: &mut Vec<Clip>) {
     }
 }
 
-pub fn list(root: &Path, recording: Option<&Path>) -> Vec<Clip> {
+pub fn list(roots: &[PathBuf], recording: Option<&Path>) -> Vec<Clip> {
     let mut clips = Vec::new();
-    collect(root, root, "", &mut clips);
-    if let Ok(entries) = std::fs::read_dir(root) {
+    let mut seen = HashSet::new();
+    for root in roots {
+        collect(root, root, "", &mut seen, &mut clips);
+        // A missing folder (e.g. a disconnected drive) must not hide the others
+        let Ok(entries) = std::fs::read_dir(root) else { continue };
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                collect(root, &entry.path(), &entry.file_name().to_string_lossy(), &mut clips);
+                collect(root, &entry.path(), &entry.file_name().to_string_lossy(), &mut seen, &mut clips);
             }
         }
     }
@@ -168,7 +182,7 @@ mod tests {
         std::fs::create_dir(&game).unwrap();
         let original = game.join("round.one.MKV");
         std::fs::write(&original, b"clip data").unwrap();
-        let before = list(dir.path(), None).pop().unwrap();
+        let before = list(&[dir.path().into()], None).pop().unwrap();
         let mut playing = std::fs::File::open(&original).unwrap();
         let renamed = rename(dir.path(), &original, "Szép kör.2", None).unwrap();
         assert_eq!(Path::new(&renamed.path), game.join("Szép kör.2.MKV"));
@@ -180,7 +194,7 @@ mod tests {
         assert_eq!(data, b"clip data");
 
         rename(dir.path(), Path::new(&renamed.path), "szép kör.2", None).unwrap();
-        let listed = list(dir.path(), None);
+        let listed = list(&[dir.path().into()], None);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "szép kör.2.MKV");
     }
@@ -206,12 +220,44 @@ mod tests {
     }
 
     #[test]
+    fn extra_folders_are_listed_once_and_a_disconnected_one_does_not_hide_the_rest() {
+        let saved = tempfile::tempdir().unwrap();
+        let moved = tempfile::tempdir().unwrap();
+        std::fs::create_dir(saved.path().join("Game")).unwrap();
+        std::fs::create_dir(moved.path().join("Game")).unwrap();
+        let old = moved.path().join("Game").join("old.mp4");
+        for path in [&saved.path().join("Game").join("new.mp4"), &old, &moved.path().join("loose.mp4")] {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let roots = [
+            saved.path().to_owned(),
+            moved.path().join("disconnected"),
+            moved.path().to_owned(),
+            moved.path().join("Game"), // Overlaps the previous folder
+        ];
+        let clips = list(&roots, None);
+        let mut names: Vec<_> = clips.iter().map(|c| (c.name.as_str(), c.game.as_str())).collect();
+        names.sort();
+        assert_eq!(names, [("loose.mp4", ""), ("new.mp4", "Game"), ("old.mp4", "Game")]);
+
+        let root = root_of(&roots, &old).unwrap();
+        let renamed = rename(&root, &old, "renamed", None).unwrap();
+        assert_eq!(Path::new(&renamed.path), old.with_file_name("renamed.mp4"));
+        assert!(root_of(&roots[..1], &old).is_err());
+
+        // The folder is selected by prefix, so leaving it through ".." must still be rejected
+        let escape = saved.path().join("..").join(moved.path().file_name().unwrap()).join("loose.mp4");
+        assert!(escape.is_file());
+        assert!(checked_path(&root_of(&roots[..1], &escape).unwrap(), &escape).is_err());
+    }
+
+    #[test]
     fn older_clips_remain_accessible_beyond_500() {
         let dir = tempfile::tempdir().unwrap();
         for n in 0..510 {
             std::fs::write(dir.path().join(format!("{n}.mp4")), b"x").unwrap();
         }
-        assert_eq!(list(dir.path(), None).len(), 510);
-        assert_eq!(list(dir.path(), Some(&dir.path().join("5.mp4"))).len(), 509);
+        assert_eq!(list(&[dir.path().into()], None).len(), 510);
+        assert_eq!(list(&[dir.path().into()], Some(&dir.path().join("5.mp4"))).len(), 509);
     }
 }

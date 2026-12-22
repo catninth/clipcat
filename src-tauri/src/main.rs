@@ -1161,19 +1161,24 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 // ---------- Frontend commands ----------
 
-/// The UI may access only files inside the output folder.
-fn clip_in_output_dir(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
-    clips::checked_path(Path::new(&current_settings(app).output_dir), Path::new(path))
+/// The save folder or the extra gallery folder that contains the clip.
+fn clip_root(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    clips::root_of(&current_settings(app).gallery_roots(), Path::new(path))
+}
+
+/// The UI may access only files inside the gallery's folders.
+fn clip_in_gallery(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    clips::checked_path(&clip_root(app, path)?, Path::new(path))
 }
 
 #[tauri::command]
 fn start_playback(app: AppHandle, path: String) -> Result<String, String> {
-    state(&app).playback.start(Path::new(&current_settings(&app).output_dir), Path::new(&path))
+    state(&app).playback.start(&clip_root(&app, &path)?, Path::new(&path))
 }
 
 #[tauri::command]
-fn resolve_playback(app: AppHandle, token: String, path: Option<String>) -> Result<String, String> {
-    let path = state(&app).playback.resolve(Path::new(&current_settings(&app).output_dir), &token, path.as_deref().map(Path::new))?;
+fn resolve_playback(app: AppHandle, token: String, path: String) -> Result<String, String> {
+    let path = state(&app).playback.resolve(&clip_root(&app, &path)?, &token, Some(Path::new(&path)))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -1207,14 +1212,14 @@ fn get_status(app: AppHandle) -> Status {
 
 #[tauri::command]
 async fn list_clips(app: AppHandle) -> Vec<Clip> {
-    let root = PathBuf::from(current_settings(&app).output_dir);
+    let roots = current_settings(&app).gallery_roots();
     let recording = state(&app)
         .engine
         .lock()
         .unwrap()
         .as_ref()
         .and_then(|e| e.recording_path().map(PathBuf::from));
-    tauri::async_runtime::spawn_blocking(move || clips::list(&root, recording.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || clips::list(&roots, recording.as_deref()))
         .await
         .unwrap_or_default()
 }
@@ -1234,12 +1239,14 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<String, Str
         microphone::prepare_settings(&old, &mut new);
         new.validate()?;
         parse_hotkeys(&new)?;
-        for (previous, next) in [(&old.output_dir, &new.output_dir), (&old.buffer_dir, &new.buffer_dir)] {
-            if previous != next {
-                let canonical = Path::new(next).canonicalize().map_err(|e| e.to_string())?;
-                if !st.selected_folders.lock().unwrap().contains(&canonical) {
-                    return Err(t("validate.pickFolder"));
-                }
+        let changed = [(&old.output_dir, &new.output_dir), (&old.buffer_dir, &new.buffer_dir)]
+            .into_iter()
+            .filter_map(|(previous, next)| (previous != next).then_some(next));
+        let added = new.gallery_dirs.iter().filter(|dir| !old.gallery_dirs.contains(dir));
+        for dir in changed.chain(added) {
+            let canonical = Path::new(dir).canonicalize().map_err(|e| e.to_string())?;
+            if !st.selected_folders.lock().unwrap().contains(&canonical) {
+                return Err(t("validate.pickFolder"));
             }
         }
         new.last_clip = old.last_clip.clone();
@@ -1376,14 +1383,14 @@ async fn set_replay_enabled(app: AppHandle, enabled: bool) -> Result<(), String>
 
 #[tauri::command]
 fn open_clip(app: AppHandle, path: String) -> Result<(), String> {
-    let clip = clip_in_output_dir(&app, &path)?;
+    let clip = clip_in_gallery(&app, &path)?;
     platform::open_path(&clip.to_string_lossy());
     Ok(())
 }
 
 #[tauri::command]
 fn reveal_clip(app: AppHandle, path: String) -> Result<(), String> {
-    let clip = clip_in_output_dir(&app, &path)?;
+    let clip = clip_in_gallery(&app, &path)?;
     platform::reveal(&clip.to_string_lossy());
     Ok(())
 }
@@ -1394,10 +1401,10 @@ async fn rename_clip(app: AppHandle, path: String, new_stem: String) -> Result<C
         let st = state(&app);
         let _operation = st.operations.lock().unwrap();
         let recording = st.engine.lock().unwrap().as_ref().and_then(|e| e.recording_path().map(PathBuf::from));
-        let settings = current_settings(&app);
+        let root = clip_root(&app, &path)?;
         let path = Path::new(&path);
-        let was_last = settings.last_clip.as_deref().map(Path::new) == Some(path);
-        let clip = clips::rename(Path::new(&settings.output_dir), path, &new_stem, recording.as_deref())?;
+        let was_last = current_settings(&app).last_clip.as_deref().map(Path::new) == Some(path);
+        let clip = clips::rename(&root, path, &new_stem, recording.as_deref())?;
         if was_last {
             let mut settings = st.settings.lock().unwrap();
             settings.last_clip = Some(clip.path.clone());
@@ -1413,7 +1420,7 @@ async fn rename_clip(app: AppHandle, path: String, new_stem: String) -> Result<C
 
 #[tauri::command]
 fn delete_clip(app: AppHandle, path: String) -> Result<(), String> {
-    let entry = clips::checked_entry(Path::new(&current_settings(&app).output_dir), Path::new(&path))?;
+    let entry = clips::checked_entry(&clip_root(&app, &path)?, Path::new(&path))?;
     if !platform::recycle(&entry.path.to_string_lossy()) {
         return Err(t("error.clipDelete"));
     }
@@ -1430,13 +1437,13 @@ fn delete_clip(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 async fn export_clip_range(app: AppHandle, token: String, path: String, start_seconds: f64, end_seconds: f64,
     trash_original: bool) -> Result<trim::Exported, String> {
-    let root = PathBuf::from(current_settings(&app).output_dir);
+    let root = clip_root(&app, &path)?;
     let source = state(&app).playback.export_source(&root, &token, Path::new(&path))?;
     tauri::async_runtime::spawn_blocking(move || {
         let st = state(&app);
         let check = || -> Result<PathBuf, String> {
             if st.quitting.load(Ordering::SeqCst) || st.installing.load(Ordering::SeqCst) { return Err(t("update.busy")); }
-            if Path::new(&current_settings(&app).output_dir) != root { return Err(t("error.clipOutsideOutput")); }
+            if !current_settings(&app).gallery_roots().contains(&root) { return Err(t("error.clipOutsideOutput")); }
             let current = source.location(&root)?;
             let recording = st.engine.lock().unwrap().as_ref().and_then(|engine| engine.recording_path().map(PathBuf::from));
             if let Some(recording) = recording {
@@ -1630,8 +1637,8 @@ fn main() {
             let app = context.app_handle().clone();
             let allowed = context.webview_label() == "main";
             std::thread::spawn(move || {
-                let root = PathBuf::from(current_settings(&app).output_dir);
-                responder.respond(media::response(&state(&app).playback, &root, request, allowed));
+                let roots = current_settings(&app).gallery_roots();
+                responder.respond(media::response(&state(&app).playback, &roots, request, allowed));
             });
         })
         // Suppress the webview's default context menu (Back, Reload, Inspect…) everywhere

@@ -7,6 +7,8 @@ use std::path::PathBuf;
 pub struct Settings {
     pub language: String,
     pub output_dir: String,
+    /// More folders shown in the gallery, e.g. clips moved to another drive. New clips go only to `output_dir`.
+    pub gallery_dirs: Vec<String>,
     pub buffer_seconds: u32,
     /// Pause replay after this many seconds without user input; zero disables AFK detection.
     pub afk_timeout_seconds: u32,
@@ -82,6 +84,7 @@ impl Default for Settings {
         Self {
             language: crate::i18n::system_language(),
             output_dir: default_output_dir(),
+            gallery_dirs: Vec::new(),
             buffer_seconds: 150,
             afk_timeout_seconds: 0,
             buffer_storage: "memory".into(),
@@ -119,6 +122,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Folders whose clips the gallery lists and the UI may access; the save folder comes first.
+    pub fn gallery_roots(&self) -> Vec<PathBuf> {
+        std::iter::once(&self.output_dir).chain(&self.gallery_dirs).map(PathBuf::from).collect()
+    }
+
     /// Fields affecting the recording pipeline; changing these requires rebuilding the buffer
     /// (discarding its contents). Legacy desktop fallback and microphone settings change without a rebuild.
     pub fn pipeline_fingerprint(&self) -> String {
@@ -246,6 +254,7 @@ fn from_json(json: &str) -> Settings {
     if s.output_dir.trim().is_empty() || s.output_dir.contains('\0') {
         s.output_dir = defaults.output_dir;
     }
+    s.gallery_dirs.retain(|dir| !dir.trim().is_empty() && !dir.contains('\0'));
     if s.buffer_dir.trim().is_empty() || s.buffer_dir.contains('\0') {
         s.buffer_dir = defaults.buffer_dir;
     }
@@ -458,6 +467,20 @@ mod tests {
         let old = Settings::default();
         let new = Settings { afk_timeout_seconds: 300, ..old.clone() };
         assert_eq!(old.pipeline_fingerprint(), new.pipeline_fingerprint());
+    }
+
+    #[test]
+    fn gallery_folders_persist_without_rebuilding_capture_and_invalid_entries_are_dropped() {
+        let legacy = from_json(r#"{"outputDir":"/clips"}"#);
+        assert_eq!(legacy.gallery_roots(), [PathBuf::from("/clips")]);
+
+        let extended = Settings { gallery_dirs: vec!["/hdd/clips".into()], ..legacy.clone() };
+        let restored = from_json(&serde_json::to_string(&extended).unwrap());
+        assert_eq!(restored.gallery_roots(), [PathBuf::from("/clips"), PathBuf::from("/hdd/clips")]);
+        assert_eq!(legacy.pipeline_fingerprint(), extended.pipeline_fingerprint());
+
+        let repaired = from_json(r#"{"galleryDirs":[""," ","bad\u0000dir","/hdd/clips"]}"#);
+        assert_eq!(repaired.gallery_dirs, ["/hdd/clips"]);
     }
 
     #[test]

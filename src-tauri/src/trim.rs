@@ -356,7 +356,7 @@ mod tests {
             assert_eq!(result.original_trashed, trash);
             let (duration, _) = inspect(Command::new(&ffmpeg), File::open(result.clip.path).unwrap(), &running).unwrap();
             assert_eq!(duration, 29.0);
-            let mut names: Vec<_> = crate::clips::list(dir.path(), None).into_iter().map(|clip| clip.name).collect();
+            let mut names: Vec<_> = crate::clips::list(&[dir.path().into()], None).into_iter().map(|clip| clip.name).collect();
             names.sort();
             if trash {
                 assert_eq!(names, ["Meccs trim 2.mp4", "Meccs trim.mp4"]);

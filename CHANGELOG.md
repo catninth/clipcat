@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show clips from more folders in the gallery, for example after moving them to another drive. Add the folders under **Settings → Gallery**.
+
 ## 0.11.3 – 2026-12-07
 
 - Remember the player volume and mute state when switching clips and after restarting ClipCat.

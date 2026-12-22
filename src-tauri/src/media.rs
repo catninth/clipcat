@@ -1,4 +1,4 @@
-//! Video-only protocol. Every request uses the CURRENT root, so old roots lose access immediately.
+//! Video-only protocol. Every request uses the CURRENT roots, so old roots lose access immediately.
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
@@ -15,6 +15,7 @@ const PLAYBACK_PREFIX: &str = "playback:";
 // The webview requests many independent byte ranges. Keep one open handle for the player's
 // lifetime so a seek still reads the same file after Explorer renames it or reuses its old name.
 struct PlayingFile {
+    root: PathBuf,
     file: Mutex<File>,
     opened_link: Option<PathBuf>,
     link_handle: Option<File>,
@@ -33,7 +34,13 @@ impl Playback {
         let link_handle = opened_link.as_deref().map(open_link).transpose().map_err(|e| e.to_string())?;
         // Rust's Windows File::open shares READ | WRITE | DELETE (the latter allows renaming).
         let file = File::open(entry.target).map_err(|e| e.to_string())?;
-        let id = self.0.lock().unwrap().add(PlayingFile { file: Mutex::new(file), opened_link, link_handle, next_offset: AtomicU64::new(0) });
+        let id = self.0.lock().unwrap().add(PlayingFile {
+            root: root.to_owned(),
+            file: Mutex::new(file),
+            opened_link,
+            link_handle,
+            next_offset: AtomicU64::new(0),
+        });
         Ok(format!("{PLAYBACK_PREFIX}{id}"))
     }
 
@@ -215,7 +222,7 @@ fn error(status: u16) -> Response<Vec<u8>> {
     Response::builder().status(status).body(Vec::new()).unwrap()
 }
 
-pub fn response(playback: &Playback, root: &Path, request: Request<Vec<u8>>, allowed: bool) -> Response<Vec<u8>> {
+pub fn response(playback: &Playback, roots: &[PathBuf], request: Request<Vec<u8>>, allowed: bool) -> Response<Vec<u8>> {
     if !allowed || !matches!(request.method().as_str(), "GET" | "HEAD") {
         return error(403);
     }
@@ -223,11 +230,15 @@ pub fn response(playback: &Playback, root: &Path, request: Request<Vec<u8>>, all
     let Ok(path) = decoded else { return error(400) };
     if path.starts_with(PLAYBACK_PREFIX) {
         let Ok(playing) = playback.file(&path) else { return error(404) };
+        if !roots.contains(&playing.root) {
+            return error(403);
+        }
         let mut file = playing.file.lock().unwrap();
-        let Ok(path) = scoped_handle_path(root, &file) else { return error(403) };
+        let Ok(path) = scoped_handle_path(&playing.root, &file) else { return error(403) };
         return file_response(&path, &mut file, &request, Some(&playing.next_offset));
     }
-    let Ok(path) = crate::clips::checked_path(root, Path::new(path.as_ref())) else {
+    let path = Path::new(path.as_ref());
+    let Ok(path) = crate::clips::root_of(roots, path).and_then(|root| crate::clips::checked_path(&root, path)) else {
         return error(403);
     };
     let Ok(mut file) = File::open(&path) else { return error(404) };
@@ -309,7 +320,7 @@ mod tests {
         let get = |range: String| {
             let request = Request::builder().uri(format!("clipcat://localhost/{token}"))
                 .header("Range", range).body(Vec::new()).unwrap();
-            response(&playback, root.path(), request, true).body().len() as u64
+            response(&playback, &[root.path().to_owned()], request, true).body().len() as u64
         };
         assert_eq!(get("bytes=0-".into()), CHUNK);
         assert_eq!(get(format!("bytes={CHUNK}-")), CHUNK);
@@ -330,11 +341,12 @@ mod tests {
         );
         let req = || Request::builder().uri(&uri).header("Range", "bytes=0-3").body(Vec::new()).unwrap();
         let playback = Playback::default();
-        let result = response(&playback, old.path(), req(), true);
+        let roots = [new.path().to_owned(), old.path().to_owned()];
+        let result = response(&playback, &roots, req(), true);
         assert_eq!(result.status(), 206);
         assert_eq!(result.body(), b"test");
-        assert_eq!(response(&playback, new.path(), req(), true).status(), 403);
-        assert_eq!(response(&playback, old.path(), req(), false).status(), 403);
+        assert_eq!(response(&playback, &roots[..1], req(), true).status(), 403);
+        assert_eq!(response(&playback, &roots, req(), false).status(), 403);
     }
 
     #[test]
@@ -381,6 +393,7 @@ mod tests {
     fn playback_survives_external_rename_and_ignores_replacement_at_old_name() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
+        let roots = [root.path().to_owned()];
         let original = root.path().join("old.mp4");
         let renamed = root.path().join("new.mp4");
         std::fs::write(&original, b"original video").unwrap();
@@ -391,14 +404,14 @@ mod tests {
         std::fs::rename(&original, &renamed).unwrap();
         std::fs::write(&original, b"replacement video").unwrap();
         assert_eq!(playback.resolve(root.path(), &token, Some(&original)).unwrap(), renamed);
-        let seek = response(&playback, root.path(), request(), true);
+        let seek = response(&playback, &roots, request(), true);
         assert_eq!(seek.status(), 206);
         assert_eq!(seek.body(), b"inal");
-        assert_eq!(response(&playback, outside.path(), request(), true).status(), 403);
-        assert_eq!(response(&playback, root.path(), request(), false).status(), 403);
+        assert_eq!(response(&playback, &[outside.path().to_owned()], request(), true).status(), 403);
+        assert_eq!(response(&playback, &roots, request(), false).status(), 403);
         std::fs::rename(renamed, outside.path().join("moved.mp4")).unwrap();
-        assert_eq!(response(&playback, root.path(), request(), true).status(), 403);
+        assert_eq!(response(&playback, &roots, request(), true).status(), 403);
         playback.stop(&token);
-        assert_eq!(response(&playback, root.path(), request(), true).status(), 404);
+        assert_eq!(response(&playback, &roots, request(), true).status(), 404);
     }
 }
