@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+## 0.11.4 – 2026-12-22
+
 - Show clips from more folders in the gallery, for example after moving them to another drive. Add the folders under **Settings → Gallery**.
+- Show a loading indicator while the player opens a clip, and keep its 16:9 frame until the picture size is known.
+- Load long clips faster in the player by reading less data.
 
 ## 0.11.3 – 2026-12-07
 
